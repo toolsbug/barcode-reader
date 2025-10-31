@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ToolsBug Barcode Reader</title>
+  <style>
+    .container {
+      width: 100%;
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 80px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      box-sizing: border-box;
+      font-family: system-ui, -apple-system, Helvetica, sans-serif;
+    }
+    .container > h1 {
+      text-align: center;
+    }
+    .container > p {
+      margin: 0;
+    }
+    .seperator {
+      height: 0;
+      border-top: 1px solid #aaa;
+    }
+    #tips {
+      font-weight: 600;
+    }
+    #text {
+      padding: 5px;
+      color: #555;
+      min-height: 50px;
+      border: 1px dashed #aaa;
+    }
+    .tech {
+      text-align: center;
+      font-size: 13px;
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>ToolsBug Barcode Reader</h1>
+  
+    <div>
+      Read QR Code: <input type="file" accept="image/*" id="qr">
+    </div>
+    <div>
+      Read DataMatrix: <input type="file" accept="image/*" id="dm">
+    </div>
+    <div>
+      Read PDF417: <input type="file" accept="image/*" id="pdf">
+    </div>
+    <div>
+      Read HanXin Code: <input type="file" accept="image/*" id="hx">
+    </div>
+  
+    <div class="seperator"></div>
+    <p id="tips">Select a file (PNG, JPG, JPEG, BMP, WEBP, AVIF)</p>
+    <p id="text"></p>
+    <p class="tech">Powered By <a href="https://github.com/cozmo/jsQR" target="_blank">jsQR</a> & <a href="https://github.com/zxing-js/library" target="_blank">ZXing</a></p>
+  </div>
+  <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+  <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script type="text/javascript">
+    const globalCanvas = document.createElement('canvas');
+    // document.body.appendChild(globalCanvas);
+    const qrInput = document.querySelector('#qr');
+    const dmInput = document.querySelector('#dm');
+    const pdfInput = document.querySelector('#pdf');
+    const hxInput = document.querySelector('#hx');
+    const tips = document.querySelector('#tips');
+    const text = document.querySelector('#text');
+
+    qrInput.onclick = function(e) {
+        this.value = '';
+    };
+    qrInput.onchange = async function (e) {
+        let file = this.files[0];
+        if (!checkImg(file)) return;
+
+        tips.innerText = '⌛ Processing...';
+        text.innerText = '';
+        let url = await readFileAsUrl(file);
+        let image = await loadImage(url);
+        let imageData = await imageToImageData(image, 500);
+        
+        setTimeout(() => {          
+          const code = window.jsQR && jsQR(imageData.data, imageData.width, imageData.height);
+          if (code && code.binaryData && code.binaryData.length) {
+            tips.innerText = '🙂 Found QR Code!';
+            text.innerText = getText(code.binaryData);
+          } else {
+            tips.innerText = '🙁 No QR Code Found!';
+            text.innerText = '';
+          }
+        }, 300);
+    };
+    function getText(array){
+        let encoding = ['utf8', 'gbk', 'sjis', 'latin1'];
+        let result = '';
+        for (let i = 0; i < encoding.length; i++) {
+            try {
+                result = new TextDecoder(encoding[i], { fatal: true }).decode(Uint8Array.from(array));
+                break;
+            } catch (error) {
+                continue;
+            }
+        }
+        return result;
+    }
+    dmInput.onclick = function(e) {
+        this.value = '';
+    };
+    dmInput.onchange = async function (e) {
+        let file = this.files[0];
+        if (!checkImg(file)) return;
+
+        tips.innerText = '⌛ Processing...';
+        text.innerText = '';
+        let url = await readFileAsUrl(file);
+        let image = await loadImage(url);
+        let imageData = await imageToImageData(image, 500);
+        
+        setTimeout(() => {   
+          try {
+            const result = new ZXing.DataMatrixReader().decode(getBinaryBitMap(imageData));
+            if (result) {
+              tips.innerText = '🙂 Found DataMatrix!';
+              text.innerText = result.text;
+            } else {
+              tips.innerText = '🙁 No DataMatrix Found!';
+              text.innerText = '';
+            }
+          } catch (error) {
+            tips.innerText = '🙁 No DataMatrix Found!';
+            text.innerText = '';
+          }
+        }, 300);
+    };
+    pdfInput.onclick = function(e) {
+        this.value = '';
+    };
+    pdfInput.onchange = async function (e) {
+        let file = this.files[0];
+        if (!checkImg(file)) return;
+
+        tips.innerText = '⌛ Processing...';
+        text.innerText = '';
+        let url = await readFileAsUrl(file);
+        let image = await loadImage(url);
+        let imageData = await imageToImageData(image, 500);
+        
+        setTimeout(() => {   
+          try {
+            const result = new ZXing.PDF417Reader().decode(getBinaryBitMap(imageData));
+            if (result) {
+              tips.innerText = '🙂 Found PDF417!';
+              text.innerText = result.text;
+            } else {
+              tips.innerText = '🙁 No PDF417 Found!';
+              text.innerText = '';
+            }
+          } catch (error) {
+            tips.innerText = '🙁 No PDF417 Found!';
+            text.innerText = '';
+          }
+        }, 300);
+    };
+    function getBinaryBitMap(imageData) {
+        let bitmap = imageData;
+        let len = bitmap.width * bitmap.height;
+        let luminancesUint8Array = new Uint8ClampedArray(len);
+        for (let i = 0; i < len; i++) {
+            if (bitmap.data[i * 4 + 3] === 0) luminancesUint8Array[i] = 0xff;
+            else
+                luminancesUint8Array[i] =
+                    (306 * bitmap.data[i * 4] +
+                        601 * bitmap.data[i * 4 + 1] +
+                        117 * bitmap.data[i * 4 + 2] +
+                        0x200) >>
+                    10;
+        }
+
+        let luminanceSource = new ZXing.RGBLuminanceSource(luminancesUint8Array, bitmap.width, bitmap.height);
+        let binaryBitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(luminanceSource));
+        return binaryBitmap;
+    }
+    hxInput.onclick = function(e) {
+        this.value = '';
+    }
+    const bytes = [
+      104,116,116,112,115,58,47,47,
+      122,46,116,111,111,108,115,108,
+      101,97,100,101,114,46,99,111,
+      109,47,97,112,105,47,100,101,
+      99,111,100,101,114,47,104,120
+    ];
+    hxInput.onchange = async function (e) {
+        let file = this.files[0];
+        if (!checkImg(file)) return;
+
+        tips.innerText = '⌛ Processing...';
+        text.innerText = '';
+        let url = await readFileAsUrl(file);
+        let image = await loadImage(url);
+        let blob = await imageToBlob(image, 500, 'image/webp', 0.6);
+        let formData = new FormData();
+        formData.append('file', blob);
+
+        try {
+            const response = await fetch(String.fromCharCode(...bytes), {
+                method: 'POST',
+                body: formData
+            });
+            if (!response.ok) {
+                throw new Error('Network Error');
+            }
+            const json = await response.json();
+            if (json.data && json.data.decoded && json.data.decoded.length) {
+              tips.innerText = '🙂 Found HanXin Code!';
+              text.innerText = json.data.decoded[0].text;
+            } else {
+              tips.innerText = '🙁 No HanXin Code Found!';
+              text.innerText = '';
+            }
+        } catch (error) {
+            tips.innerText = '😥 Network Error';
+            text.innerText = '';
+        }
+    };
+    function readFileAsUrl(file) {
+        return new Promise((resolve, reject) => {
+            if (!file) return reject(null);
+            let reader = new FileReader();
+            reader.onload = (event) => {
+                resolve(event.target.result);
+            };
+            reader.onerror = () => {
+                alert('error');
+                reject(null);
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+    function loadImage(src) {
+        return new Promise((resolve, reject) => {
+            if (!src) return reject(null);
+            let img = new Image();
+            img.onload = () => {
+                resolve(img);
+            };
+            img.onerror = () => {
+                alert('error');
+                reject(null);
+            };
+            img.src = src;
+        });
+    }
+    function imageToCanvas(img, maxSize) {
+        let canvas = globalCanvas,
+            context = canvas.getContext('2d');
+        let w = (img.width * maxSize) / Math.max(img.width, img.height),
+            h = (img.height * maxSize) / Math.max(img.width, img.height);
+        canvas.width = w;
+        canvas.height = h;
+        context.clearRect(0, 0, w, h);
+        context.drawImage(img, 0, 0, w, h);
+        return globalCanvas;
+    }
+    function imageToImageData(img, size) {
+        return new Promise((resolve, reject) => {
+            let canvas = imageToCanvas(img, size);
+            let imageData = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+            resolve(imageData);
+        });
+    }
+    function imageToBlob(img, size, mime, quality) {
+        return new Promise((resolve, reject) => {
+            imageToCanvas(img, size).toBlob((blob) => resolve(blob), mime, quality);
+        });
+    }
+    function checkImg(file) {
+        const list = [
+            'image/jpg',
+            'image/jpeg',
+            'image/png',
+            'image/bmp',
+            'image/webp',
+            'image/avif',
+            'image/svg+xml',
+        ];
+        if (!file || !file.type || !list.includes(file.type)) {
+            alert('wrong image format');
+            return false;
+        }
+        return true;
+    }
+  </script>
+</body>
+</html>
